@@ -6,71 +6,51 @@ on:
 
 jobs:
   test:
+    # Ejecuta los steps dentro del contenedor oficial de Odoo 17
+    container: odoo:17
     runs-on: ubuntu-latest
 
     services:
       postgres:
         image: postgres:15
-        ports: ["5432:5432"]
+        # ❌ sin ports; usamos la red interna del job
         env:
           POSTGRES_USER: odoo
           POSTGRES_PASSWORD: odoo
           POSTGRES_DB: odoo
         options: >-
-          --health-cmd pg_isready -U odoo
+          --health-cmd "pg_isready -U odoo -d odoo"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
 
     env:
       DB_NAME: test_db
-      DB_HOST: localhost
+      DB_HOST: postgres           # ✅ hostname del service
       DB_PORT: "5432"
       DB_USER: odoo
       DB_PASSWORD: odoo
-      ODOO_VERSION: "17.0.*"
-      # Cambiá esto por el/los módulos que quieras testear (separados por coma)
       MODULES: "sale_product_company_domain"
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Configurar Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.10"
-
-      - name: Dependencias del sistema
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            python3-dev python3-pip build-essential \
-            libxml2-dev libxslt1-dev libldap2-dev libsasl2-dev \
-            libpq-dev libjpeg-dev zlib1g-dev
-
-      - name: Instalar Odoo y deps Python
-        run: |
-          pip install --upgrade pip wheel
-          pip install "odoo==${{ env.ODOO_VERSION }}" psycopg2-binary
-
       - name: Preparar carpeta addons
         run: |
-          mkdir -p addons
-          # Si tu repo ES el módulo, linkealo aquí:
-          ln -s "$GITHUB_WORKSPACE/sale_product_company_domain" addons/ || true
-          # Si tenés múltiples módulos, agregá más ln -s
+          mkdir -p /mnt/extra-addons
+          ln -s "$GITHUB_WORKSPACE/sale_product_company_domain" /mnt/extra-addons/ || true
 
-      - name: Correr Odoo con tests
+      - name: Probar instalación + tests
         run: |
           odoo \
-            -d "${{ env.DB_NAME }}" \
-            --db_host="${{ env.DB_HOST }}" \
-            --db_port="${{ env.DB_PORT }}" \
-            --db_user="${{ env.DB_USER }}" \
-            --db_password="${{ env.DB_PASSWORD }}" \
-            -i "${{ env.MODULES }}" \
-            --addons-path="addons" \
+            -d "${DB_NAME}" \
+            --db_host="${DB_HOST}" \
+            --db_port="${DB_PORT}" \
+            --db_user="${DB_USER}" \
+            --db_password="${DB_PASSWORD}" \
+            --addons-path="/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons" \
+            -i "${MODULES}" \
             --test-enable \
             --stop-after-init \
             --log-level=error
